@@ -443,6 +443,7 @@ function showSettings() {
   for (const [label, read, update] of [
     ["玉锋光标", storyFeel.cursorEnabled, storyFeel.setCursor],
     ["环境声与互动音效", storyFeel.soundEnabled, storyFeel.setSound],
+    ["背景音乐", storyFeel.musicEnabled, storyFeel.setMusic],
   ]) {
     const option = button(label, panel, () => {
       update(!read());
@@ -450,6 +451,16 @@ function showSettings() {
     });
     option.setAttribute("aria-pressed", String(read()));
   }
+  const volumeLabel = el("label", "音乐音量", panel);
+  const volume = el("input", undefined, volumeLabel);
+  volume.type = "range";
+  volume.min = "0";
+  volume.max = "100";
+  volume.value = String(Math.round(storyFeel.musicVolume() * 100));
+  volume.setAttribute("aria-label", "音乐音量");
+  volume.addEventListener("input", () => storyFeel.setMusicVolume(Number(volume.value) / 100));
+  volume.addEventListener("change", () => storyFeel.setMusicVolume(Number(volume.value) / 100, true));
+  el("p", "配乐仅用于课程演示，公开发布需替换为已授权曲目。", panel);
   button("返回主界面", root, showHome);
 }
 /* Map landmarks are image-relative points. 0..1 coordinates keep city

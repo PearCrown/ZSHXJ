@@ -1,6 +1,7 @@
 
 import "./cursor-visual.js";
 import { createSound } from "./story-sound.js";
+import { createMusic } from "./story-music.js";
 
 const CURSOR_KEY = "zshxj.visual.c038.cursor";
 const SOUND_KEY = "zshxj.visual.c038.ambience";
@@ -34,6 +35,8 @@ function modeFor(location) {
 
 export function mountStoryFeel(root) {
   const sound = createSound();
+  const music = createMusic({onPlayingChange: value => sound.setMusicPlaying(value)});
+  window.__ZSHXJ_MUSIC__ = music;
   let soundEnabled = read(SOUND_KEY, true);
   let cursorEnabled = read(CURSOR_KEY, true);
   sound.enabled(soundEnabled, false);
@@ -69,11 +72,18 @@ export function mountStoryFeel(root) {
     clearTarget();
   }
 
+  let musicSceneKey = null;
   function sceneMode() {
     const stage = root.querySelector(".room-stage[data-visual-location]");
     const viewed = stage?.getAttribute("data-visual-location") || "";
     const family = root.classList.contains("page--map") ? "map" :
       stage ? "room" : root.classList.contains("page--level") ? "level" : "";
+    const sceneKey = JSON.stringify([family, viewed, root.className]);
+    if (sceneKey !== musicSceneKey) {
+      musicSceneKey = sceneKey;
+      music.scene({family, locationId: viewed, pageClass: root.className});
+    }
+    music.duck(Boolean(root.querySelector(".room-dialogue--open")));
     if (viewed === area && family === level) return;
     area = viewed;
     level = family;
@@ -149,6 +159,7 @@ export function mountStoryFeel(root) {
   }, {passive: true});
   window.addEventListener("pointerdown", event => {
     if (!root.contains(event.target)) return;
+    music.start();
     if (soundEnabled && level) sound.start();
     if (event.pointerType !== "mouse" || event.button !== 0) return;
     remember(event);
@@ -174,6 +185,7 @@ export function mountStoryFeel(root) {
   document.addEventListener("visibilitychange", reset);
   window.addEventListener("keydown", event => {
     if (["Tab", "Escape"].includes(event.key)) reset();
+    if (root.contains(event.target)) music.start();
     if (soundEnabled && level && root.contains(event.target)) sound.start();
   }, {passive: true});
   root.addEventListener("click", event => {
@@ -188,12 +200,16 @@ export function mountStoryFeel(root) {
   });
 
   const observer = new MutationObserver(sceneMode);
-  observer.observe(root, {childList: true, attributes: true, attributeFilter: ["class"]});
+  observer.observe(root, {childList: true, subtree: true, attributes: true, attributeFilter: ["class", "data-visual-location"]});
   sceneMode();
 
   return {
     cursorEnabled: () => cursorEnabled,
     soundEnabled: () => soundEnabled,
+    musicEnabled: () => music.enabled(),
+    musicVolume: () => music.volume(),
+    setMusic: value => music.setEnabled(value),
+    setMusicVolume: (value, persist = false) => music.setVolume(value, persist),
     setCursor(value) {
       cursorEnabled = value;
       save(CURSOR_KEY, value);

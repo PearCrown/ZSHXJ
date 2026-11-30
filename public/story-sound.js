@@ -8,9 +8,10 @@ const environments = {
 };
 
 export function createSound() {
-  let ctx, master, airFilter, airVol, detailFilter, detailVol, noise, bus, timer, analyser, samples, roomSend;
+  let ctx, master, airFilter, airVol, detailFilter, detailVol, noise, bus, ambientBus, timer, analyser, samples, roomSend, ambientSend;
   let mode='map';
   let enabled=true;
+  let musicPlaying=false;
   let phraseAt=0;
   let note=0;
   const pentatonic=[146.83,174.61,196,220,261.63,293.66,261.63,196];
@@ -27,6 +28,7 @@ export function createSound() {
     ramp(airVol.gain,volume);
     ramp(detailVol.gain,soft);
     ramp(master.gain,enabled && !document.hidden ? .64 : 0,.07);
+    ramp(ambientBus.gain,musicPlaying ? .5 : 1,.07);
   }
 
   function oscillateGain(gain, speed, depth) {
@@ -48,12 +50,12 @@ export function createSound() {
     filter.Q.value=.65;
     const gain=ctx.createGain();
     gain.gain.value=volume;
-    source.connect(filter).connect(gain).connect(bus);
+    source.connect(filter).connect(gain).connect(ambientBus);
     source.start(0,Math.random()*1.5);
     return [filter,gain];
   }
 
-  function strike(pitch, duration, volume, style='sine', offset=0) {
+  function strike(pitch, duration, volume, style='sine', offset=0, ambient=false) {
     if(!ctx || !enabled || document.hidden) return;
     const t=ctx.currentTime+offset;
     const tone=ctx.createOscillator();
@@ -65,13 +67,13 @@ export function createSound() {
     gain.gain.setValueAtTime(.0001,t);
     gain.gain.exponentialRampToValueAtTime(volume,t+.012);
     gain.gain.exponentialRampToValueAtTime(.0001,t+duration);
-    tone.connect(dark).connect(gain).connect(bus);
-    gain.connect(roomSend);
+    tone.connect(dark).connect(gain).connect(ambient ? ambientBus : bus);
+    gain.connect(ambient ? ambientSend : roomSend);
     tone.start(t);
     tone.stop(t+duration+.025);
   }
 
-  function texture({frequency=420, q=.9, duration=.13, volume=.065, pitch=null, position=0}={}) {
+  function texture({frequency=420, q=.9, duration=.13, volume=.065, pitch=null, position=0, ambient=false}={}) {
     if (!ctx || !enabled || document.hidden) return;
     const t=ctx.currentTime;
     const source=ctx.createBufferSource();
@@ -86,9 +88,9 @@ export function createSound() {
     gain.gain.exponentialRampToValueAtTime(.0001,t+duration);
     const pan=ctx.createStereoPanner();
     pan.pan.value=position;
-    source.connect(filter).connect(gain).connect(pan).connect(bus);
+    source.connect(filter).connect(gain).connect(pan).connect(ambient ? ambientBus : bus);
     source.start(t,Math.random()*2.2,duration+.02);
-    if(pitch) strike(pitch,duration*1.35,volume*.35);
+    if(pitch) strike(pitch,duration*1.35,volume*.35,'sine',0,ambient);
   }
 
   function ambience() {
@@ -96,20 +98,20 @@ export function createSound() {
     const now=ctx.currentTime;
     if (now>=phraseAt) {
       const root=pentatonic[note++ % pentatonic.length];
-      strike(root,2.65,.032,'triangle');
-      strike(root*2,1.42,.012,'sine',.05);
-      if(note%4===1) strike(root*.5,3.2,.026,'sine',.14);
+      strike(root,2.65,.032,'triangle',0,true);
+      strike(root*2,1.42,.012,'sine',.05,true);
+      if(note%4===1) strike(root*.5,3.2,.026,'sine',.14,true);
       phraseAt=now+(mode==='map' ? 2.4 : 3.3)+Math.random()*1.8;
     }
     if(['embers','night-watch','banners'].includes(mode) && Math.random()<.49) {
-      texture({frequency:1800+Math.random()*1650, duration:.08,volume:.038,position:.36});
+      texture({frequency:1800+Math.random()*1650, duration:.08,volume:.038,position:.36,ambient:true});
     }
     if(['water','water-night','rain'].includes(mode) && Math.random()<.54) {
-      texture({frequency:1320+Math.random()*1600,duration:.24,volume:.045,position:Math.random()*1.5-.75});
+      texture({frequency:1320+Math.random()*1600,duration:.24,volume:.045,position:Math.random()*1.5-.75,ambient:true});
     }
     if(mode==='morning' && Math.random()<.15) {
-      strike(1620+Math.random()*390,.16,.011);
-      strike(2280,.19,.009,'sine',.17);
+      strike(1620+Math.random()*390,.16,.011,'sine',0,true);
+      strike(2280,.19,.009,'sine',.17,true);
     }
   }
 
@@ -127,6 +129,8 @@ export function createSound() {
       analyser.fftSize=256;
       samples=new Float32Array(analyser.fftSize);
       bus.connect(master).connect(analyser).connect(ctx.destination);
+      ambientBus=ctx.createGain();
+      ambientBus.connect(bus);
       const reverb=ctx.createConvolver();
       const decay=ctx.createBuffer(2,Math.round(ctx.sampleRate*1.25),ctx.sampleRate);
       for(let channel=0;channel<2;channel++){
@@ -139,6 +143,11 @@ export function createSound() {
       roomSend=ctx.createGain();
       roomSend.gain.value=.23;
       roomSend.connect(reverb).connect(bus);
+      const ambientReverb=ctx.createConvolver();
+      ambientReverb.buffer=decay;
+      ambientSend=ctx.createGain();
+      ambientSend.gain.value=.23;
+      ambientSend.connect(ambientReverb).connect(ambientBus);
       noise=ctx.createBuffer(1,3*ctx.sampleRate,ctx.sampleRate);
       const data=noise.getChannelData(0);
       let pink=0;
@@ -173,6 +182,7 @@ export function createSound() {
       for(const sample of samples)square+=sample*sample;
       return Math.min(1,Math.sqrt(square/samples.length)*13);
     },
+    setMusicPlaying(value) { musicPlaying=Boolean(value);update(); },
     mode(value) { mode=value;update(); },
     enabled(value, begin=true) { enabled=value;if(value && begin)start();update(); },
     step() {
